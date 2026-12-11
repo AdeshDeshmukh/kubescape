@@ -77,7 +77,7 @@ func loadRule(dir string) (RuleUnderTest, bool, error) {
 		policyPath := filepath.Join(dir, ruledir.CELPolicyFileName)
 		info, err := os.Stat(policyPath)
 		if os.IsNotExist(err) {
-			return RuleUnderTest{}, false, nil
+			return RuleUnderTest{}, false, checkMissingRegoMetadata(dir)
 		}
 		if err != nil {
 			return RuleUnderTest{}, false, fmt.Errorf("inspect policy %q: %w", policyPath, err)
@@ -96,6 +96,36 @@ func loadRule(dir string) (RuleUnderTest, bool, error) {
 		return RuleUnderTest{}, false, fmt.Errorf("rule %q: %w", dir, err)
 	}
 	return RuleUnderTest{Name: filepath.Base(dir), Dir: dir, Rule: rule, Cases: cases}, true, nil
+}
+
+// checkMissingRegoMetadata catches partial Rego rules with existing test cases
+// after discovery has ruled out a complete Rego or CEL policy.
+func checkMissingRegoMetadata(dir string) error {
+	regoPath := filepath.Join(dir, ruledir.RegoFileName)
+	info, err := os.Stat(regoPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect rule source %q: %w", regoPath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+
+	metadataPath := filepath.Join(dir, ruledir.MetadataFileName)
+	if _, err := os.Stat(metadataPath); !os.IsNotExist(err) {
+		return nil
+	}
+
+	cases, err := discoverCases(filepath.Join(dir, "test"))
+	if err != nil {
+		return fmt.Errorf("rule %q: %w", dir, err)
+	}
+	if len(cases) > 0 {
+		return fmt.Errorf("rule %q: missing %s", dir, ruledir.MetadataFileName)
+	}
+	return nil
 }
 
 func loadCELRule(path string) (reporthandling.PolicyRule, error) {

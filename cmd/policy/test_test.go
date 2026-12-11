@@ -106,6 +106,32 @@ func TestPolicyTest_MixedRulesRunCases(t *testing.T) {
 	assert.Contains(t, out.String(), "PASS")
 }
 
+func TestPolicyTest_ReportsMissingRegoMetadataInSuite(t *testing.T) {
+	root := t.TempDir()
+	incomplete := filepath.Join(root, "incomplete")
+	for _, dir := range []string{filepath.Join(root, "healthy"), incomplete} {
+		_, err := runCmd(t, "policy", "init", dir)
+		require.NoError(t, err)
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(root, "unrelated"), 0o755))
+
+	clean, err := os.ReadFile(filepath.Join(incomplete, "test", "clean", "expected.json"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(incomplete, "test", "flagged", "expected.json"), clean, 0o600))
+
+	out, err := runCmd(t, "policy", "test", root)
+	require.ErrorContains(t, err, "1 test case(s) failed")
+	assert.Contains(t, out, "3/4 cases passed")
+
+	metadata := filepath.Join(incomplete, "rule.metadata.json")
+	require.NoError(t, os.Rename(metadata, metadata+".bak"))
+
+	out, err = runCmd(t, "policy", "test", root)
+	require.ErrorContains(t, err, "rule.metadata.json", out)
+	assert.ErrorContains(t, err, "incomplete")
+	assert.NotContains(t, out, "cases passed")
+}
+
 func TestPolicyTestCmd_MissingPathReturnsError(t *testing.T) {
 	cmd := getPolicyTestCmd()
 	cmd.SetArgs([]string{"/nonexistent/path/for/policy/test"})
